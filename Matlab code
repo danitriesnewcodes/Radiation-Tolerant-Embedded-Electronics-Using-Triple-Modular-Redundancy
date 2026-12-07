@@ -1,0 +1,700 @@
+
+%% RADIATION-TOLERANT EMBEDDED ELECTRONICS
+% Triple Modular Redundancy and Fault Injection
+% Application: Particle Accelerator Control Electronics
+% Author: Dishani Gupta Bhaya
+%
+% This project simulates radiation-induced digital errors.
+% It does not represent experimental radiation qualification.
+
+clear;
+clc;
+close all;
+
+rng(42);
+
+%% 1. SIMULATION PARAMETERS
+
+N = 100000;
+p = (0:0.01:0.5)';
+q = 0.01;
+n = numel(p);
+
+% Preallocate result arrays
+
+S = zeros(n,1);
+D = zeros(n,1);
+U = zeros(n,1);
+T = zeros(n,1);
+F = zeros(n,1);
+V = zeros(n,1);
+
+fprintf('========================================\n');
+fprintf('RADIATION-TOLERANT EMBEDDED ELECTRONICS\n');
+fprintf('========================================\n');
+fprintf('Starting Monte Carlo simulation...\n');
+
+%% 2. RANDOM BIT ERROR INJECTION
+
+for k = 1:n
+
+    % Generate original binary input
+    x = rand(N,1) > 0.5;
+
+    % Generate independent radiation-induced bit flips
+    errors = rand(N,5) < p(k);
+
+    % Generate five redundant module outputs
+    modules = xor(repmat(x,1,5), errors);
+
+    %% 3. SINGLE MODULAR SYSTEM
+
+    single_output = modules(:,1);
+
+    S(k) = mean(single_output ~= x);
+
+    %% 4. DUAL MODULAR REDUNDANCY
+
+    module1 = modules(:,1);
+    module2 = modules(:,2);
+
+    % Detect disagreement between modules
+    disagreement = module1 ~= module2;
+
+    D(k) = mean(disagreement);
+
+    % Both modules agree but produce incorrect output
+    undetected_error = ...
+        (module1 == module2) & (module1 ~= x);
+
+    U(k) = mean(undetected_error);
+
+    %% 5. TRIPLE MODULAR REDUNDANCY
+
+    A = modules(:,1);
+    B = modules(:,2);
+    C = modules(:,3);
+
+    % Majority voting equation:
+    % Y = AB + BC + CA
+
+    Y = (A & B) | (B & C) | (C & A);
+
+    T(k) = mean(Y ~= x);
+
+    %% 6. FIVE MODULAR REDUNDANCY
+
+    FMR_output = sum(modules,2) >= 3;
+
+    F(k) = mean(FMR_output ~= x);
+
+    %% 7. MAJORITY VOTER FAULT INJECTION
+
+    voter_error = rand(N,1) < q;
+
+    faulty_voter_output = xor(Y,voter_error);
+
+    V(k) = mean(faulty_voter_output ~= x);
+
+end
+
+fprintf('Monte Carlo simulation completed.\n');
+
+%% 8. THEORETICAL RELIABILITY CALCULATIONS
+
+SMR_theory = p;
+
+DMR_detection_theory = 2*p.*(1-p);
+
+DMR_undetected_theory = p.^2;
+
+TMR_theory = 3*p.^2 - 2*p.^3;
+
+FMR_theory = 10*p.^3 - 15*p.^4 + 6*p.^5;
+
+Faulty_voter_theory = ...
+    q + (1-2*q).*TMR_theory;
+
+% Reliability calculations
+
+SMR_reliability = 1-S;
+TMR_reliability = 1-T;
+FMR_reliability = 1-F;
+Voter_reliability = 1-V;
+
+%% 9. CREATE OUTPUT DIRECTORY
+
+outputFolder = fullfile( ...
+    fileparts(mfilename('fullpath')), ...
+    'results');
+
+if ~exist(outputFolder,'dir')
+    mkdir(outputFolder);
+end
+
+%% 10. GENERATE SIMULATION DATASET
+
+results = table( ...
+    p, ...
+    S, ...
+    D, ...
+    U, ...
+    T, ...
+    F, ...
+    V, ...
+    TMR_theory, ...
+    FMR_theory, ...
+    Faulty_voter_theory, ...
+    SMR_reliability, ...
+    TMR_reliability, ...
+    FMR_reliability, ...
+    Voter_reliability, ...
+    'VariableNames',{ ...
+    'BitErrorProbability', ...
+    'SMR_Error', ...
+    'DMR_DetectedError', ...
+    'DMR_UndetectedError', ...
+    'TMR_Error', ...
+    'FMR_Error', ...
+    'FaultyVoter_Error', ...
+    'TMR_Theory', ...
+    'FMR_Theory', ...
+    'FaultyVoter_Theory', ...
+    'SMR_Reliability', ...
+    'TMR_Reliability', ...
+    'FMR_Reliability', ...
+    'FaultyVoter_Reliability'});
+
+writetable(results, ...
+    fullfile(outputFolder,'reliability.csv'));
+
+%% 11. GRAPH: SYSTEM ERROR PROBABILITY
+
+figure('Name','Error Probability', ...
+       'Color','white');
+
+semilogy(p(2:end),S(2:end), ...
+    'b','LineWidth',2);
+
+hold on;
+
+semilogy(p(2:end),T(2:end), ...
+    'r','LineWidth',2);
+
+semilogy(p(2:end),F(2:end), ...
+    'g','LineWidth',2);
+
+semilogy(p(2:end),V(2:end), ...
+    'm--','LineWidth',2);
+
+grid on;
+
+xlabel('Module Bit Error Probability');
+ylabel('System Output Error Probability');
+
+title('Fault-Tolerant Architecture Comparison');
+
+legend('SMR','TMR','FMR', ...
+    'TMR with Faulty Voter', ...
+    'Location','best');
+
+saveas(gcf, ...
+    fullfile(outputFolder,'error_probability.png'));
+
+%% 12. GRAPH: SYSTEM RELIABILITY
+
+figure('Name','System Reliability', ...
+       'Color','white');
+
+plot(p,100*SMR_reliability, ...
+    'b','LineWidth',2);
+
+hold on;
+
+plot(p,100*TMR_reliability, ...
+    'r','LineWidth',2);
+
+plot(p,100*FMR_reliability, ...
+    'g','LineWidth',2);
+
+plot(p,100*Voter_reliability, ...
+    'm--','LineWidth',2);
+
+grid on;
+
+xlabel('Module Bit Error Probability');
+ylabel('System Reliability (%)');
+
+title('Reliability of Redundant Digital Systems');
+
+legend('SMR','TMR','FMR', ...
+    'TMR with Faulty Voter', ...
+    'Location','best');
+
+saveas(gcf, ...
+    fullfile(outputFolder,'reliability.png'));
+
+%% 13. GRAPH: DMR ERROR DETECTION
+
+figure('Name','DMR Error Detection', ...
+       'Color','white');
+
+plot(p,D,'b','LineWidth',2);
+
+hold on;
+
+plot(p,U,'r','LineWidth',2);
+
+plot(p,DMR_detection_theory, ...
+    'k--','LineWidth',1.5);
+
+plot(p,DMR_undetected_theory, ...
+    'm--','LineWidth',1.5);
+
+grid on;
+
+xlabel('Module Bit Error Probability');
+ylabel('Probability');
+
+title('Dual Modular Redundancy Error Detection');
+
+legend('Detected Disagreement', ...
+    'Undetected Incorrect Agreement', ...
+    'Theoretical Detection', ...
+    'Theoretical Undetected Error', ...
+    'Location','best');
+
+saveas(gcf, ...
+    fullfile(outputFolder,'dmr.png'));
+
+%% 14. GRAPH: THEORETICAL VALIDATION
+
+figure('Name','Mathematical Validation', ...
+       'Color','white');
+
+plot(p,T,'bo','MarkerSize',4);
+
+hold on;
+
+plot(p,TMR_theory,'b','LineWidth',2);
+
+plot(p,F,'ro','MarkerSize',4);
+
+plot(p,FMR_theory,'r','LineWidth',2);
+
+grid on;
+
+xlabel('Module Bit Error Probability');
+ylabel('System Error Probability');
+
+title('Monte Carlo Simulation vs Mathematical Model');
+
+legend('TMR Simulation','TMR Theory', ...
+       'FMR Simulation','FMR Theory', ...
+       'Location','best');
+
+saveas(gcf, ...
+    fullfile(outputFolder,'validation.png'));
+
+%% 15. SINGLE-EVENT UPSET SIMULATION
+
+% Persistent bit errors remain in stored states until
+% another bit flip or an ideal correction occurs.
+
+cycles = 100000;
+
+SEU_probability = 0.005;
+
+scrubIntervals = [1 5 10 25 50 100 Inf];
+
+scrubError = zeros(size(scrubIntervals));
+
+repairedBits = zeros(size(scrubIntervals));
+
+fprintf('Starting persistent SEU simulation...\n');
+
+for j = 1:numel(scrubIntervals)
+
+    state = false(1,3);
+
+    incorrectCycles = 0;
+
+    correctionCount = 0;
+
+    for t = 1:cycles
+
+        % Radiation-induced persistent bit flips
+        newErrors = rand(1,3) < SEU_probability;
+
+        state = xor(state,newErrors);
+
+        % Majority voting fails when at least
+        % two stored states are incorrect
+
+        if sum(state) >= 2
+            incorrectCycles = incorrectCycles + 1;
+        end
+
+        %% PERIODIC STATE CORRECTION
+
+        if isfinite(scrubIntervals(j))
+
+            if mod(t,scrubIntervals(j)) == 0
+
+                correctionCount = correctionCount ...
+                    + nnz(state);
+
+                % Ideal correction using a trusted
+                % reference state
+
+                state(:) = false;
+
+            end
+
+        end
+
+    end
+
+    scrubError(j) = incorrectCycles/cycles;
+
+    repairedBits(j) = correctionCount;
+
+end
+
+%% 16. SAVE ERROR CORRECTION DATASET
+
+scrubResults = table( ...
+    scrubIntervals', ...
+    scrubError', ...
+    repairedBits', ...
+    'VariableNames',{ ...
+    'ScrubInterval', ...
+    'OutputErrorRate', ...
+    'RepairedBits'});
+
+writetable(scrubResults, ...
+    fullfile(outputFolder,'scrubbing.csv'));
+
+%% 17. GRAPH: ERROR CORRECTION PERFORMANCE
+
+figure('Name','Periodic Error Correction', ...
+       'Color','white');
+
+bar(scrubError);
+
+xticks(1:numel(scrubIntervals));
+
+xticklabels({'1','5','10','25','50','100','Never'});
+
+xlabel('Scrubbing Interval (Cycles)');
+
+ylabel('Output Error Fraction');
+
+title('Effect of Periodic Error Correction');
+
+grid on;
+
+saveas(gcf, ...
+    fullfile(outputFolder,'scrubbing.png'));
+
+%% 18. WATCHDOG TIMER SIMULATION
+
+% A watchdog monitors the system heartbeat.
+% It resets a system when the heartbeat is absent
+% for a specified number of cycles.
+%
+% Watchdogs do not detect every possible bit error.
+
+watchdogCycles = 100000;
+
+hangProbability = 0.002;
+
+timeoutValues = [1 2 5 10 20 50];
+
+watchdogDowntime = zeros(size(timeoutValues));
+
+watchdogResets = zeros(size(timeoutValues));
+
+fprintf('Starting watchdog timer simulation...\n');
+
+for j = 1:numel(timeoutValues)
+
+    timeout = timeoutValues(j);
+
+    hung = false;
+
+    age = 0;
+
+    downtime = 0;
+
+    resets = 0;
+
+    for t = 1:watchdogCycles
+
+        % Simulate random processor hangs
+
+        if ~hung && rand < hangProbability
+            hung = true;
+        end
+
+        if hung
+
+            downtime = downtime + 1;
+
+            age = age + 1;
+
+            % Watchdog timeout
+
+            if age >= timeout
+
+                hung = false;
+
+                age = 0;
+
+                resets = resets + 1;
+
+            end
+
+        else
+
+            age = 0;
+
+        end
+
+    end
+
+    watchdogDowntime(j) = ...
+        downtime/watchdogCycles;
+
+    watchdogResets(j) = resets;
+
+end
+
+%% 19. SAVE WATCHDOG DATASET
+
+watchdogResults = table( ...
+    timeoutValues', ...
+    watchdogDowntime', ...
+    watchdogResets', ...
+    'VariableNames',{ ...
+    'TimeoutCycles', ...
+    'DowntimeFraction', ...
+    'NumberOfResets'});
+
+writetable(watchdogResults, ...
+    fullfile(outputFolder,'watchdog.csv'));
+
+%% 20. GRAPH: WATCHDOG PERFORMANCE
+
+figure('Name','Watchdog Performance', ...
+       'Color','white');
+
+plot(timeoutValues, ...
+    100*watchdogDowntime, ...
+    'bo-','LineWidth',2, ...
+    'MarkerSize',7);
+
+grid on;
+
+xlabel('Watchdog Timeout (Cycles)');
+
+ylabel('System Downtime (%)');
+
+title('Watchdog Timeout vs System Downtime');
+
+saveas(gcf, ...
+    fullfile(outputFolder,'watchdog.png'));
+
+%% 21. HARDWARE OVERHEAD ANALYSIS
+
+% Normalized module replication cost.
+% Voting logic, routing and power costs are excluded.
+
+architectures = {'SMR','DMR','TMR','FMR'};
+
+replicaCount = [1 2 3 5];
+
+hardwareCost = 100*replicaCount;
+
+additionalOverhead = 100*(replicaCount-1);
+
+figure('Name','Hardware Overhead', ...
+       'Color','white');
+
+bar(hardwareCost);
+
+xticks(1:4);
+
+xticklabels(architectures);
+
+ylabel('Normalized Module Resource Cost (%)');
+
+title('Hardware Resource Comparison');
+
+grid on;
+
+saveas(gcf, ...
+    fullfile(outputFolder,'overhead.png'));
+
+hardwareResults = table( ...
+    architectures', ...
+    replicaCount', ...
+    hardwareCost', ...
+    additionalOverhead', ...
+    'VariableNames',{ ...
+    'Architecture', ...
+    'ModuleCount', ...
+    'NormalizedCost', ...
+    'AdditionalOverhead'});
+
+writetable(hardwareResults, ...
+    fullfile(outputFolder,'hardware.csv'));
+
+%% 22. MAJORITY VOTER SINGLE-POINT FAILURE
+
+voterProbabilities = [0 0.001 0.005 0.01 0.05];
+
+figure('Name','Voter Failure Analysis', ...
+       'Color','white');
+
+hold on;
+
+for j = 1:numel(voterProbabilities)
+
+    qv = voterProbabilities(j);
+
+    totalError = qv + (1-2*qv).*TMR_theory;
+
+    plot(p,totalError, ...
+        'LineWidth',2, ...
+        'DisplayName', ...
+        sprintf('Voter Error = %.1f%%',100*qv));
+
+end
+
+grid on;
+
+xlabel('Module Bit Error Probability');
+
+ylabel('Total System Error Probability');
+
+title('Impact of Majority Voter Failure');
+
+legend('Location','best');
+
+saveas(gcf, ...
+    fullfile(outputFolder,'voter_failure.png'));
+
+%% 23. RELIABILITY IMPROVEMENT ANALYSIS
+
+improvement = nan(size(p));
+
+valid = S > 0;
+
+improvement(valid) = ...
+    100*(S(valid)-T(valid))./S(valid);
+
+figure('Name','Reliability Improvement', ...
+       'Color','white');
+
+plot(p,improvement, ...
+    'LineWidth',2);
+
+grid on;
+
+xlabel('Module Bit Error Probability');
+
+ylabel('Output Error Reduction (%)');
+
+title('TMR Improvement over Single Module');
+
+saveas(gcf, ...
+    fullfile(outputFolder,'improvement.png'));
+
+%% 24. MAJORITY VOTER TRUTH TABLE
+
+truthTable = dec2bin(0:7)-'0';
+
+A = logical(truthTable(:,1));
+
+B = logical(truthTable(:,2));
+
+C = logical(truthTable(:,3));
+
+Y = (A & B) | (B & C) | (C & A);
+
+majorityTable = table(A,B,C,Y);
+
+disp('Majority Voter Truth Table:');
+
+disp(majorityTable);
+
+writetable(majorityTable, ...
+    fullfile(outputFolder,'truth_table.csv'));
+
+%% 25. AUTOMATIC VALIDATION TESTS
+
+% Validate all possible majority voter inputs
+
+assert(all(Y == (sum(truthTable,2)>=2)), ...
+    'Majority voter validation failed.');
+
+% Validate zero-fault operation
+
+assert(S(1)==0, ...
+    'SMR zero-fault test failed.');
+
+assert(T(1)==0, ...
+    'TMR zero-fault test failed.');
+
+assert(F(1)==0, ...
+    'FMR zero-fault test failed.');
+
+% Compare Monte Carlo and analytical results
+
+assert(all(abs(T-TMR_theory)<0.01), ...
+    'TMR theoretical validation failed.');
+
+assert(all(abs(F-FMR_theory)<0.01), ...
+    'FMR theoretical validation failed.');
+
+assert(all(abs(V-Faulty_voter_theory)<0.01), ...
+    'Faulty voter validation failed.');
+
+fprintf('\nAll validation tests passed.\n');
+
+%% 26. PERFORMANCE SUMMARY
+
+[~,index] = min(abs(p-0.10));
+
+fprintf('\n========================================\n');
+fprintf('FINAL PERFORMANCE SUMMARY\n');
+fprintf('========================================\n');
+
+fprintf('Monte Carlo trials: %d\n',N);
+
+fprintf('Module error probability: %.2f%%\n', ...
+    100*p(index));
+
+fprintf('SMR Reliability: %.4f%%\n', ...
+    100*SMR_reliability(index));
+
+fprintf('TMR Reliability: %.4f%%\n', ...
+    100*TMR_reliability(index));
+
+fprintf('FMR Reliability: %.4f%%\n', ...
+    100*FMR_reliability(index));
+
+fprintf('TMR with Faulty Voter: %.4f%%\n', ...
+    100*Voter_reliability(index));
+
+fprintf('TMR Error Reduction: %.4f%%\n', ...
+    improvement(index));
+
+fprintf('\nResults saved in:\n%s\n',outputFolder);
+
+fprintf('\nSimulation completed successfully.\n');
+
+disp(results);
+
+%% END OF MAIN PROGRAM
